@@ -36,9 +36,9 @@ export const FEATURES = [
 ] as const
 
 export const CONTACT = {
-  email: 'contact@elitemed.dz',
-  phone: '+213 549 312 699',
-  address: 'Alger Centre, Algérie',
+  email: 'elitemed250@gmail.com',
+  phone: '+213 560 79 40 77',
+  address: 'Faculté de Médecine, Constantine, Algérie',
 }
 
 /** Coordonnées dans le repère du viewBox de AlgeriaMap (1280 × Figma). */

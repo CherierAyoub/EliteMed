@@ -70,7 +70,7 @@ export const AR: Record<string, string> = {
   "Ajoutez chaque chapitre avec ses fichiers. Le format est reconnu à partir du fichier.": "أضف كل فصل مع ملفاته. يُتعرَّف على الصيغة من الملف.",
   "Ajoutez des formations depuis le catalogue pour les payer ensemble.": "أضف تكوينات من الفهرس لدفعها معًا.",
   "Ajoutez un premier support, puis joignez-lui un fichier.": "أضف أول دعامة ثم أرفق بها ملفًا.",
-  "Alger Centre, Algérie": "الجزائر الوسطى، الجزائر",
+  "Faculté de Médecine, Constantine, Algérie": "كلية الطب، قسنطينة، الجزائر",
   "Amine K.": "Amine K.",
   "Analyse céphalométrique, diagnostic des dysmorphoses, odontologie pédiatrique et prothèse maxillo-faciale.": "التحليل السيفالومتري، تشخيص التشوهات، طب أسنان الأطفال والتعويضات الفكية الوجهية.",
   "Analytique": "تحليلية",

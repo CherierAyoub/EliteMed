@@ -78,8 +78,8 @@ export const PAYMENT_INFO = {
   rip: env.VITE_PAYMENT_RIP || '00799999 0012345678 90',
   ccp: env.VITE_PAYMENT_CCP || '0012345678 Clé 90',
   holder: env.VITE_PAYMENT_HOLDER || 'EliteMed Algérie',
-  whatsappPhone: (env.VITE_PAYMENT_WHATSAPP || '213549312699').replace(/\D/g, ''),
-  telegramHandle: (env.VITE_PAYMENT_TELEGRAM || 'elitemed_dz').replace(/[^A-Za-z0-9_]/g, ''),
+  whatsappPhone: (env.VITE_PAYMENT_WHATSAPP || '213560794077').replace(/\D/g, ''),
+  telegramHandle: (env.VITE_PAYMENT_TELEGRAM || 'EliteMed25').replace(/[^A-Za-z0-9_]/g, ''),
 }
 
 export function yearName(n: number) {
