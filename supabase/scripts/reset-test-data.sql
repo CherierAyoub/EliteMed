@@ -44,6 +44,7 @@ truncate table
   public.access_log, elitemed_private.asset_tickets, elitemed_private.notification_outbox,
   public.support_requests, public.entitlements, public.order_items, public.orders,
   public.panier, public.review, public.bundle_reviews, public.logs,
+  public.link_access_log, public.item_links,
   public.item_assets, public.bundle_items, public.bundle_targets, public.bundles,
   public.admin_invites, public.students, public.testimonials,
   public.archive_logs, public.archive_orders, public.archive_resources, public.archive_review,

@@ -380,6 +380,22 @@ export async function uploadAsset(bundleId: string, itemId: string, media: Media
   return { error }
 }
 
+/**
+ * Ajoute un fichier à un support existant, quel que soit son format : si le fichier ne correspond pas
+ * au format du support (ex. une vidéo dans un support PDF), le support passe en « Autre » (formats mélangés).
+ */
+export async function addAssetToItem(bundleId: string, item: AdminItem, file: File) {
+  let media = item.media_type
+  if ('message' in checkAssetFile(media, file)) {
+    const checked = checkAssetFile('other', file)
+    if ('message' in checked) return { error: checked }
+    media = 'other'
+    const { error } = await supabase.from('bundle_items').update({ media_type: media }).eq('id', item.id)
+    if (error) return { error }
+  }
+  return uploadAsset(bundleId, item.id, media, file)
+}
+
 export async function deleteAsset(assetId: string) {
   const { data, error } = await supabase.rpc('admin_delete_item_asset', { p_asset_id: assetId })
   if (!error && data) await supabase.storage.from('content').remove([data as string])

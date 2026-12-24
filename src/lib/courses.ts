@@ -64,10 +64,11 @@ export interface Material {
   kind: string
   media_type: string
   assets: { id: string; item_id: string; mime_type: string }[]
+  links: { id: string; item_id: string; label: string }[]
 }
 export async function fetchCourseResources(bundleId: string) {
   const { data, error } = await supabase.from('bundle_items')
-    .select('id,title,kind,media_type,assets:item_assets(id,item_id,mime_type)')
+    .select('id,title,kind,media_type,assets:item_assets(id,item_id,mime_type),links:item_links(id,item_id,label)')
     .eq('bundle_id', bundleId).eq('is_published', true).order('position').order('id')
   return { data: (data ?? []) as Material[], error }
 }

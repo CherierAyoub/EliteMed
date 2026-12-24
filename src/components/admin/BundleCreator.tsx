@@ -7,6 +7,7 @@ import {
 import { KIND_LABELS, MEDIA_LABELS } from '../../data/content'
 import { yearOptions } from '../../data/formations'
 import { dbErrorMessage } from '../../lib/errors'
+import { cleanLink, createItemLink, linkHost } from '../../lib/links'
 import { useT } from '../../i18n/useT'
 import { BadgeCheck, CloseIcon, PlusSquare } from '../ui/Icons'
 import './BundleCreator.css'
@@ -19,10 +20,14 @@ interface Chapter {
   kind: ItemKind
   media: MediaType
   files: File[]
+  links: { key: string; label: string; url: string }[]
+  linkUrl: string
+  linkLabel: string
+  linkOpen: boolean
   visible: boolean
   preview: boolean
 }
-const newChapter = (): Chapter => ({ key: crypto.randomUUID(), title: '', kind: 'course', media: 'pdf', files: [], visible: true, preview: false })
+const newChapter = (): Chapter => ({ key: crypto.randomUUID(), title: '', kind: 'course', media: 'pdf', files: [], links: [], linkUrl: '', linkLabel: '', linkOpen: false, visible: true, preview: false })
 
 /** Début du jour local choisi (ou du jour suivant, pour une date de fin incluse), en ISO. */
 const dayToIso = (day: string, endOfDay = false) => {
@@ -62,7 +67,7 @@ export default function BundleCreator() {
   const coverUrl = useMemo(() => (cover ? URL.createObjectURL(cover) : ''), [cover])
   const [created, setCreated] = useState(false)
   // Un chapitre laissé vide (sans titre ni fichier) est simplement ignoré.
-  const filled = chapters.filter((c) => c.title.trim() || c.files.length)
+  const filled = chapters.filter((c) => c.title.trim() || c.files.length || c.links.length)
   const locked = running || created
 
   const update = (key: string, patch: Partial<Chapter>) =>
@@ -76,12 +81,25 @@ export default function BundleCreator() {
 
   function pickFiles(chapter: Chapter, picked: File[]) {
     if (!picked.length) return
-    const media = chapter.files.length ? chapter.media : mediaForFile(picked[0])
+    // Un chapitre peut mélanger les formats (PDF, vidéo, Word…) : il passe alors en « Autre ».
+    const kinds = new Set([...(chapter.files.length ? [chapter.media] : []), ...picked.map(mediaForFile)])
+    const media: MediaType = kinds.size === 1 ? [...kinds][0] : 'other'
     const bad = picked.map((f) => checkAssetFile(media, f)).find((r) => 'message' in r)
     if (bad && 'message' in bad) { setErrors((e) => ({ ...e, [chapter.key]: t(bad.message) })); return }
     setErrors((e) => ({ ...e, [chapter.key]: '' }))
     const name = picked[0].name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim()
     update(chapter.key, { files: [...chapter.files, ...picked], media, title: chapter.title || name })
+  }
+
+  function addLink(chapter: Chapter) {
+    const url = cleanLink(chapter.linkUrl)
+    if (!url) { setErrors((e) => ({ ...e, [chapter.key]: t('Collez une adresse complète qui commence par https://') })); return }
+    setErrors((e) => ({ ...e, [chapter.key]: '' }))
+    const media = chapter.files.length || chapter.links.length ? chapter.media : 'video'
+    update(chapter.key, {
+      links: [...chapter.links, { key: crypto.randomUUID(), label: chapter.linkLabel.trim(), url }],
+      linkUrl: '', linkLabel: '', linkOpen: false, media, title: chapter.title || chapter.linkLabel.trim(),
+    })
   }
 
   function validate() {
@@ -94,9 +112,12 @@ export default function BundleCreator() {
     if (cover && (!['image/jpeg', 'image/png', 'image/webp'].includes(cover.type) || cover.size > 5 * 1024 * 1024)) {
       found.cover = t('La couverture doit être une image JPG, PNG ou WEBP de 5 Mo maximum.')
     }
-    filled.forEach((c) => { if (c.title.trim().length < 2) found[c.key] = t('Donnez un titre à ce chapitre.') })
-    if (publish && !filled.some((c) => c.visible && c.files.length)) {
-      found.publish = t('Pour publier tout de suite, ajoutez au moins un chapitre visible avec un fichier.')
+    filled.forEach((c) => {
+      if (c.title.trim().length < 2) found[c.key] = t('Donnez un titre à ce chapitre.')
+      else if (c.linkUrl.trim()) found[c.key] = t('Cliquez sur « Ajouter le lien » ou videz le champ du lien.')
+    })
+    if (publish && !filled.some((c) => c.visible && (c.files.length || c.links.length))) {
+      found.publish = t('Pour publier tout de suite, ajoutez au moins un chapitre visible avec un fichier ou un lien.')
     }
     setErrors(found)
     const ok = Object.keys(found).length === 0
@@ -128,6 +149,10 @@ export default function BundleCreator() {
         key: 'file:' + c.key + ':' + j + ':' + f.name, label: '↳ ' + f.name,
         run: () => uploadAsset(bundleId, itemId, c.media, f),
       }))
+      c.links.forEach((l) => plan.push({
+        key: 'link:' + l.key, label: '↳ ' + (l.label || linkHost(l.url)),
+        run: () => createItemLink({ id: l.key, itemId, label: l.label, url: l.url }),
+      }))
     })
     if (publish) plan.push({ key: 'publish', label: t('Publication'), run: () => setBundlePublished(bundleId, true) })
 
@@ -150,6 +175,7 @@ export default function BundleCreator() {
   }
 
   const fileCount = filled.reduce((n, c) => n + c.files.length, 0)
+  const linkCount = filled.reduce((n, c) => n + c.links.length, 0)
   return (
     <form className="creator" onSubmit={submit} noValidate aria-busy={running}>
       <fieldset disabled={locked} className="creator__main">
@@ -267,12 +293,42 @@ export default function BundleCreator() {
                       <button type="button" aria-label={t('Retirer')} onClick={() => update(c.key, { files: c.files.filter((_, k) => k !== j) })}><CloseIcon size={12} /></button>
                     </span>
                   ))}
+                  {c.links.map((l) => (
+                    <span key={l.key} className="creator__file creator__file--link">
+                      🔗 {l.label || linkHost(l.url)} <small dir="ltr">{linkHost(l.url)}</small>
+                      <button type="button" aria-label={t('Retirer')} onClick={() => update(c.key, { links: c.links.filter((x) => x.key !== l.key) })}><CloseIcon size={12} /></button>
+                    </span>
+                  ))}
                   <label className="creator__drop">
                     <PlusSquare size={16} /> {c.files.length ? t('Ajouter un autre fichier') : t('Joindre un fichier')}
-                    <input type="file" hidden multiple accept={c.files.length ? acceptFor(c.media) : acceptFor('other')}
+                    <input type="file" hidden multiple accept={acceptFor('other')}
                       onChange={(e) => { pickFiles(c, Array.from(e.target.files ?? [])); e.target.value = '' }} />
                   </label>
+                  {!c.linkOpen && (
+                    <button type="button" className="creator__drop" onClick={() => update(c.key, { linkOpen: true })}>
+                      <PlusSquare size={16} /> {t('Ajouter un lien (Google Drive…)')}
+                    </button>
+                  )}
                 </div>
+                {c.linkOpen && (
+                  <div className="creator__link-form">
+                    <label className="field"><span>{t('Adresse du lien')}</span>
+                      <input type="url" dir="ltr" inputMode="url" value={c.linkUrl} placeholder="https://drive.google.com/file/d/…"
+                        onChange={(e) => update(c.key, { linkUrl: e.target.value })}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addLink(c) } }} />
+                    </label>
+                    <label className="field"><span>{t('Nom affiché (facultatif)')}</span>
+                      <input value={c.linkLabel} maxLength={120} placeholder={t('Ex. : Vidéo — partie 1')}
+                        onChange={(e) => update(c.key, { linkLabel: e.target.value })}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addLink(c) } }} />
+                    </label>
+                    <div className="creator__link-actions">
+                      <button type="button" className="b b--primary b--sm" onClick={() => addLink(c)}>{t('Ajouter le lien')}</button>
+                      <button type="button" className="b b--ghost b--sm" onClick={() => update(c.key, { linkOpen: false, linkUrl: '', linkLabel: '' })}>{t('Annuler')}</button>
+                    </div>
+                    <small className="creator__hint">{t('Le lien n’est donné qu’aux étudiants qui ont accès à la formation. Sur Google Drive, partagez le fichier en « Tous les utilisateurs disposant du lien ».')}</small>
+                  </div>
+                )}
                 {errors[c.key] && <small className="creator__err">{errors[c.key]}</small>}
               </li>
             ))}
@@ -292,6 +348,7 @@ export default function BundleCreator() {
             <dt>{t('Accès')}</dt><dd>{t('{n} jours', { n: days || '—' })}</dd>
             <dt>{t('Chapitres')}</dt><dd>{filled.length}</dd>
             <dt>{t('Fichiers')}</dt><dd>{fileCount}</dd>
+            <dt>{t('Liens')}</dt><dd>{linkCount}</dd>
           </dl>
           <label className="creator__check">
             <input type="checkbox" checked={publish} disabled={locked} onChange={(e) => setPublish(e.target.checked)} />

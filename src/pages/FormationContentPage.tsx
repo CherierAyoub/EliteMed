@@ -6,7 +6,8 @@ import EmptyState from '../components/ui/EmptyState'
 import { ArrowLeft, BadgeCheck, BookOpen } from '../components/ui/Icons'
 import { useAuth } from '../hooks/useAuth'
 import { useT } from '../i18n/useT'
-import { fetchContentBundle, fetchCourseResources, hasCourseAccess, type Material } from '../lib/courses'
+import { fetchContentBundle, fetchCourseResources, hasCourseAccess, type AssetDenial, type Material } from '../lib/courses'
+import { openItemLink } from '../lib/links'
 import '../styles/home.css'
 import '../styles/pages.css'
 import './FormationContentPage.css'
@@ -21,6 +22,12 @@ function fileKind(mime: string) {
 
 const KIND_LABELS: Record<string, string> = {
   course: 'Cours', td: 'TD', tp: 'TP', exam: 'Examen', summary: 'Résumé', qcm: 'QCM', other: 'Autre',
+}
+
+const DENIALS: Record<AssetDenial, string> = {
+  session_limit: 'Votre compte est ouvert sur trop d’appareils. Déconnectez les autres appareils depuis votre profil, puis réessayez.',
+  rate_limited: 'Trop d’ouvertures en une heure. Réessayez un peu plus tard.',
+  unavailable: 'Ce lien n’est pas disponible pour le moment.',
 }
 
 interface Content {
@@ -63,6 +70,14 @@ export default function FormationContentPage() {
     void load(courseId, owner)
     return () => { active = false }
   }, [courseId, owner, t])
+  const [linkNote, setLinkNote] = useState('')
+  const [opening, setOpening] = useState('')
+  async function openLink(id: string) {
+    setOpening(id); setLinkNote('')
+    const { denial } = await openItemLink(id)
+    setOpening('')
+    if (denial) setLinkNote(DENIALS[denial])
+  }
   const current = result?.reference === courseId && result?.owner === owner ? result : null
   const viewerLink = (assetId: string, mime: string, title: string) =>
     `/lecture/${courseId}/${assetId}?type=${encodeURIComponent(mime)}&titre=${encodeURIComponent(title)}`
@@ -83,6 +98,7 @@ export default function FormationContentPage() {
             <span className="content-badge content-badge--paid"><BadgeCheck size={14} /> {t('Accès activé')}</span>
             <h1>{current.title}</h1>
           </header>
+          {linkNote && <p role="alert" className="note note--err">{t(linkNote)}</p>}
           {current.items.length === 0 ? (
             <EmptyState sticker="resources" title={t('Aucune ressource pour le moment')}
               text={t('Les cours, PDF et vidéos de ce module arrivent bientôt. Revenez un peu plus tard.')} />
@@ -91,11 +107,17 @@ export default function FormationContentPage() {
               {current.items.map(item => (
                 <article key={item.id}><h2><BookOpen size={18} /> {item.title}</h2>
                   <p>{t(KIND_LABELS[item.kind] ?? item.kind)} · {item.media_type.toUpperCase()}</p>
-                  {item.assets.length === 0 ? <p>{t('Aucun fichier disponible.')}</p> : item.assets.map((asset, index) => (
+                  {item.assets.length === 0 && (item.links ?? []).length === 0 ? <p>{t('Aucun fichier disponible.')}</p> : item.assets.map((asset, index) => (
                     <Link className="content-file" key={asset.id} to={viewerLink(asset.id, asset.mime_type, item.title)}>
                       {item.assets.length > 1 ? t('Ouvrir le fichier {n}', { n: index + 1 }) : t('Ouvrir')}
                       <small>{t(fileKind(asset.mime_type))}</small>
                     </Link>
+                  ))}
+                  {(item.links ?? []).map((link, index) => (
+                    <button type="button" className="content-file" key={link.id} disabled={opening !== ''} onClick={() => void openLink(link.id)}>
+                      {opening === link.id ? t('Ouverture…') : link.label || ((item.links ?? []).length > 1 ? t('Ouvrir le lien {n}', { n: index + 1 }) : t('Ouvrir le lien'))}
+                      <small>{t('Lien externe')} ↗</small>
+                    </button>
                   ))}
                 </article>
               ))}

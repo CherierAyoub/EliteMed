@@ -8,9 +8,11 @@ import { isFreeNow } from '../lib/courses'
 import ActionDialog from '../components/ui/ActionDialog'
 import BundleCreator from '../components/admin/BundleCreator'
 import { useT } from '../i18n/useT'
+import { cleanLink, createItemLink, deleteItemLink, fetchBundleLinks, linkHost, type AdminItemLink } from '../lib/links'
+import '../components/admin/BundleCreator.css'
 import {
   coverUrl, deleteAsset, deleteItem, fetchAdminBundle, fetchAdminItems, fetchBundleAssets, saveAdminCourse,
-  acceptFor, saveBundleAccess, saveBundleDetails, saveItem, uploadAsset, uploadCover,
+  acceptFor, addAssetToItem, checkAssetFile, saveBundleAccess, saveBundleDetails, saveItem, uploadCover,
   type AdminAsset, type AdminBundleDetail, type AdminItem, type ItemKind, type MediaType,
 } from '../lib/admin'
 import { dbErrorMessage } from '../lib/errors'
@@ -90,6 +92,8 @@ export default function AdminContentPage() {
   const [bundle, setBundle] = useState<AdminBundleDetail | null | undefined>(undefined)
   const [items, setItems] = useState<AdminItem[]>([])
   const [assets, setAssets] = useState<AdminAsset[]>([])
+  const [links, setLinks] = useState<AdminItemLink[]>([])
+  const [linkFor, setLinkFor] = useState<{ itemId: string; url: string; label: string } | null>(null)
   const [description, setDescription] = useState('')
   const [draft, setDraft] = useState<(Omit<AdminItem, 'id'> & { id?: string }) | null>(null)
   const [toDelete, setToDelete] = useState<{ id: string; title: string; paths: string[] } | null>(null)
@@ -104,9 +108,9 @@ export default function AdminContentPage() {
   useEffect(() => {
     if (!bundleId || isNew) return
     let active = true
-    Promise.all([fetchAdminBundle(bundleId), fetchAdminItems(bundleId), fetchBundleAssets(bundleId)]).then(([b, i, a]) => {
+    Promise.all([fetchAdminBundle(bundleId), fetchAdminItems(bundleId), fetchBundleAssets(bundleId), fetchBundleLinks(bundleId)]).then(([b, i, a, l]) => {
       if (!active) return
-      setBundle(b.data); setItems(i.data); setAssets(a.data); setDescription(b.data?.description ?? '')
+      setBundle(b.data); setItems(i.data); setAssets(a.data); setLinks(l.data); setDescription(b.data?.description ?? '')
     })
     return () => { active = false }
   }, [bundleId, isNew, version])
@@ -117,6 +121,7 @@ export default function AdminContentPage() {
     setBusy('')
     setNote(error ? { kind: 'err', text: dbErrorMessage(error) } : { kind: 'ok', text: ok })
     if (!error) setVersion((v) => v + 1)
+    return !error
   }
 
   if (isNew) {
@@ -197,14 +202,53 @@ export default function AdminContentPage() {
                                     <button type="button" className="b b--link" disabled={busy !== ''} onClick={() => act('asset', () => deleteAsset(f.asset_id), 'Fichier supprimé.')}>{t('Supprimer')}</button>
                                   </li>
                                 ))}
+                                {links.filter((l) => l.item_id === item.id).map((l) => (
+                                  <li key={l.id}>
+                                    🔗 {l.label ? l.label + ' · ' : ''}<a href={l.url} target="_blank" rel="noreferrer" dir="ltr">{linkHost(l.url)}</a>{' '}
+                                    <button type="button" className="b b--link" disabled={busy !== ''} onClick={() => act('link', () => deleteItemLink(l.id), 'Lien supprimé.')}>{t('Supprimer')}</button>
+                                  </li>
+                                ))}
                               </ul>
+                              {linkFor?.itemId === item.id && (
+                                <form className="creator__link-form" onSubmit={(e) => {
+                                  e.preventDefault()
+                                  const url = cleanLink(linkFor.url)
+                                  if (!url) { setNote({ kind: 'err', text: 'Collez une adresse complète qui commence par https://' }); return }
+                                  void act('link' + item.id, () => createItemLink({ id: crypto.randomUUID(), itemId: item.id, label: linkFor.label, url }), 'Lien ajouté.')
+                                    .then((ok) => { if (ok) setLinkFor(null) })
+                                }}>
+                                  <label className="field"><span>{t('Adresse du lien')}</span>
+                                    <input type="url" dir="ltr" value={linkFor.url} autoFocus placeholder="https://drive.google.com/file/d/…"
+                                      onChange={(e) => setLinkFor({ ...linkFor, url: e.target.value })} />
+                                  </label>
+                                  <label className="field"><span>{t('Nom affiché (facultatif)')}</span>
+                                    <input value={linkFor.label} maxLength={120} onChange={(e) => setLinkFor({ ...linkFor, label: e.target.value })} />
+                                  </label>
+                                  <div className="creator__link-actions">
+                                    <button type="submit" className="b b--primary b--sm" disabled={busy !== ''}>{busy === 'link' + item.id ? t('Ajout…') : t('Ajouter le lien')}</button>
+                                    <button type="button" className="b b--ghost b--sm" onClick={() => setLinkFor(null)}>{t('Annuler')}</button>
+                                  </div>
+                                </form>
+                              )}
                             </div>
                             <div className="list-row__side">
                               <label className="b b--ghost b--sm" style={{ cursor: 'pointer' }}>
-                                {busy === 'upload' + item.id ? t('Envoi…') : t('Joindre un fichier')}
-                                <input type="file" hidden accept={acceptFor(item.media_type)} disabled={busy !== ''}
-                                  onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void act('upload' + item.id, () => uploadAsset(bundle.id, item.id, item.media_type, f), 'Fichier ajouté.') }} />
+                                {busy === 'upload' + item.id ? t('Envoi…') : t('Joindre des fichiers')}
+                                <input type="file" hidden multiple accept={acceptFor('other')} disabled={busy !== ''}
+                                  onChange={(e) => {
+                                    const picked = Array.from(e.target.files ?? []); e.target.value = ''
+                                    if (picked.length) void act('upload' + item.id, async () => {
+                                      let current = item
+                                      for (const f of picked) {
+                                        const { error } = await addAssetToItem(bundle.id, current, f)
+                                        if (error) return { error }
+                                        if ('message' in checkAssetFile(current.media_type, f)) current = { ...current, media_type: 'other' }
+                                      }
+                                      return { error: null }
+                                    }, picked.length > 1 ? 'Fichiers ajoutés.' : 'Fichier ajouté.')
+                                  }} />
                               </label>
+                              <button type="button" className="b b--ghost b--sm" disabled={busy !== ''} onClick={() => setLinkFor({ itemId: item.id, url: '', label: '' })}>{t('Ajouter un lien')}</button>
                               <button type="button" className="b b--ghost b--sm" onClick={() => setDraft({ ...item })}>{t('Modifier')}</button>
                               <button type="button" className="b b--ghost b--sm" disabled={busy !== ''}
                                 onClick={() => setToDelete({ id: item.id, title: item.title, paths: files.map((f) => f.storage_path) })}>{t('Supprimer')}</button>
